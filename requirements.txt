@@ -1,0 +1,12 @@
+django>=6.1
+django-ninja>=1.6
+fast-alpr>=0.4.0
+onnxruntime-gpu>=1.29
+opencv-python-headless>=5.0
+
+# CUDA 13 runtime for onnxruntime-gpu (loaded via ort.preload_dlls()).
+nvidia-cublas
+nvidia-cudnn-cu13
+nvidia-curand
+nvidia-cufft
+nvidia-cuda-runtime
