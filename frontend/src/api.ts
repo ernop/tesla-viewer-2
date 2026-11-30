@@ -42,6 +42,8 @@ export type VideoSetSummary = {
   cameras: string[];
   plate_count: number;
   plate_scan_state: string;
+  vehicle_count: number;
+  vehicle_scan_state: string;
   latitude: number | null;
   longitude: number | null;
 };
@@ -66,9 +68,75 @@ export type SightingInfo = {
   quality_level: string | null;
 };
 
+export type VehicleYearRange = {
+  years: string;
+  count: number;
+};
+
+export type VehicleModelBucket = {
+  model: string;
+  count: number;
+  year_ranges: VehicleYearRange[];
+};
+
+export type VehicleMakeBucket = {
+  make: string;
+  count: number;
+  share_pct: number;
+  models: VehicleModelBucket[];
+};
+
+export type VehicleSummary = {
+  total_vehicles: number;
+  identified_vehicles: number;
+  unidentified_vehicles: number;
+  distinct_makes: number;
+  classifier_models: string[];
+  by_make: VehicleMakeBucket[];
+  by_body_type: { body_type: string; count: number }[];
+  by_color: { color: string; count: number }[];
+};
+
+export type VehicleTrackInfo = {
+  id: number;
+  track_number: number;
+  camera: string;
+  detector_label: string;
+  first_elapsed_ms: number;
+  last_elapsed_ms: number;
+  best_elapsed_ms: number;
+  frame_count: number;
+  crop_url: string | null;
+  secondary_crop_url: string | null;
+  identifiable: boolean;
+  make: string;
+  model: string;
+  generation: string;
+  year_min: number | null;
+  year_max: number | null;
+  year_range: string;
+  trim: string;
+  body_type: string;
+  color: string;
+  view_angle: string;
+  confidence: number;
+  visual_cues: string;
+  classifier_model: string;
+  plate_text: string | null;
+  error: string;
+};
+
+export type VehicleScanQueued = {
+  job_id: number;
+  created: boolean;
+  vehicle_scan_state: string;
+};
+
 export type VideoSetDetail = VideoSetSummary & {
   files: VideoFileInfo[];
   sightings: SightingInfo[];
+  vehicle_summary: VehicleSummary;
+  vehicles: VehicleTrackInfo[];
 };
 
 export type PlateListItem = {
@@ -152,12 +220,43 @@ export type JobsSummary = {
   progress_total: number;
 };
 
-export async function fetchJson<T>(url: string): Promise<T> {
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`${response.status} ${response.statusText} for ${url}`);
+async function _requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(url, { credentials: "same-origin", ...init });
+  const rawText = await response.text();
+  let parsed: unknown = null;
+  if (rawText) {
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      parsed = null;
+    }
   }
-  return response.json() as Promise<T>;
+  if (!response.ok) {
+    const errObj =
+      parsed && typeof parsed === "object"
+        ? (parsed as { detail?: string; error_code?: string })
+        : null;
+    const message =
+      errObj?.detail ||
+      `${response.status} ${response.statusText} for ${url}`;
+    throw new Error(message);
+  }
+  if (parsed === null) {
+    throw new Error(`Unexpected non-JSON response from ${url}`);
+  }
+  return parsed as T;
+}
+
+export async function fetchJson<T>(url: string): Promise<T> {
+  return _requestJson<T>(url);
+}
+
+export async function postJson<T>(url: string, body?: unknown): Promise<T> {
+  return _requestJson<T>(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
 }
 
 export function formatDuration(seconds: number): string {

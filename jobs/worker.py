@@ -25,6 +25,7 @@ LOGGER = logging.getLogger("tv2.worker")
 HANDLERS = {
     Job.Type.SCAN_SOURCE: "library.scanner:run_scan_job",
     Job.Type.PLATE_SCAN: "plates.pipeline:run_plate_scan_job",
+    Job.Type.VEHICLE_SCAN: "vehicles.pipeline:run_vehicle_scan_job",
 }
 
 IDLE_SLEEP_SEC = 1.5

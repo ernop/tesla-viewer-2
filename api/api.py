@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import date, datetime, timedelta
+import logging
 
 from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404
@@ -11,7 +12,11 @@ from api import schemas
 from jobs.models import Job
 from library.models import MediaSource, VideoFile, VideoSet
 from plates.models import Plate, PlateDetection, Sighting
+from vehicles.enqueue import enqueue_vehicle_scan
+from vehicles.models import VehicleTrack
+from vehicles.summary import build_vehicle_summary
 
+LOGGER = logging.getLogger("tv2.api")
 api = NinjaAPI(title="Tesla Viewer 2 API", version="1")
 
 
@@ -92,7 +97,12 @@ def calendar(request, year: int, month: int):
 # -- days and video sets ----------------------------------------------------
 
 
-def _set_summary(video_set: VideoSet, plate_counts: dict[int, int]) -> dict:
+def _set_summary(
+    video_set: VideoSet,
+    plate_counts: dict[int, int],
+    vehicle_counts: dict[int, int] | None = None,
+) -> dict:
+    v_counts = vehicle_counts or {}
     return {
         "id": video_set.pk,
         "kind": video_set.kind,
@@ -105,6 +115,8 @@ def _set_summary(video_set: VideoSet, plate_counts: dict[int, int]) -> dict:
         "cameras": video_set.cameras(),
         "plate_count": plate_counts.get(video_set.pk, 0),
         "plate_scan_state": video_set.plate_scan_state,
+        "vehicle_count": v_counts.get(video_set.pk, 0),
+        "vehicle_scan_state": video_set.vehicle_scan_state,
         "latitude": video_set.latitude,
         "longitude": video_set.longitude,
     }
@@ -125,7 +137,12 @@ def day_sets(request, day: date):
         .values_list("video_set")
         .annotate(n=Count("id"))
     )
-    return [_set_summary(item, counts) for item in sets]
+    vehicle_counts = dict(
+        VehicleTrack.objects.filter(video_set__in=sets)
+        .values_list("video_set")
+        .annotate(n=Count("id"))
+    )
+    return [_set_summary(item, counts, vehicle_counts) for item in sets]
 
 
 @api.get("/videosets/{int:set_id}", response=schemas.VideoSetDetailOut)
@@ -138,7 +155,12 @@ def video_set_detail(request, set_id: int):
         .values_list("video_set")
         .annotate(n=Count("id"))
     )
-    payload = _set_summary(video_set, counts)
+    tracks = list(
+        video_set.vehicle_tracks.select_related("plate").order_by(
+            "first_elapsed_ms", "track_number"
+        )
+    )
+    payload = _set_summary(video_set, counts, {video_set.pk: len(tracks)})
     payload["files"] = [
         {
             "id": item.pk,
@@ -173,7 +195,88 @@ def video_set_detail(request, set_id: int):
         }
         for item in sightings
     ]
+    payload["vehicle_summary"] = build_vehicle_summary(tracks)
+    payload["vehicles"] = [
+        {
+            "id": trk.pk,
+            "track_number": trk.track_number,
+            "camera": trk.camera,
+            "detector_label": trk.detector_label,
+            "first_elapsed_ms": trk.first_elapsed_ms,
+            "last_elapsed_ms": trk.last_elapsed_ms,
+            "best_elapsed_ms": trk.best_elapsed_ms,
+            "frame_count": trk.frame_count,
+            "crop_url": _file_url(trk.crop_image),
+            "secondary_crop_url": _file_url(trk.secondary_crop_image),
+            "identifiable": trk.identifiable,
+            "make": trk.make,
+            "model": trk.model,
+            "generation": trk.generation,
+            "year_min": trk.year_min,
+            "year_max": trk.year_max,
+            "year_range": trk.year_range_label,
+            "trim": trk.trim,
+            "body_type": trk.body_type,
+            "color": trk.color,
+            "view_angle": trk.view_angle,
+            "confidence": trk.confidence,
+            "visual_cues": trk.visual_cues,
+            "classifier_model": trk.classifier_model,
+            "plate_text": trk.plate.text if trk.plate_id else None,
+            "error": trk.error,
+        }
+        for trk in tracks
+    ]
     return payload
+
+
+@api.post(
+    "/videosets/{int:set_id}/scan-vehicles",
+    response={
+        200: schemas.VehicleScanQueuedOut,
+        400: schemas.ApiErrorOut,
+        404: schemas.ApiErrorOut,
+        500: schemas.ApiErrorOut,
+    },
+)
+def scan_vehicles_for_set(request, set_id: int):
+    video_set = VideoSet.objects.filter(pk=set_id).first()
+    if video_set is None:
+        LOGGER.warning(
+            "POST /api/videosets/%s/scan-vehicles rejected status=404 error_code=video_set_not_found",
+            set_id,
+        )
+        return 404, {
+            "error_code": "video_set_not_found",
+            "detail": f"Video set {set_id} not found.",
+        }
+    has_front = video_set.files.filter(camera="front", missing=False).exists()
+    if not has_front:
+        LOGGER.warning(
+            "POST /api/videosets/%s/scan-vehicles rejected status=400 error_code=no_front_camera",
+            set_id,
+        )
+        return 400, {
+            "error_code": "no_front_camera",
+            "detail": "Video set has no available front camera files.",
+        }
+    try:
+        job, created = enqueue_vehicle_scan(video_set, priority=10)
+        video_set.refresh_from_db(fields=["vehicle_scan_state"])
+    except Exception as exc:
+        LOGGER.exception(
+            "POST /api/videosets/%s/scan-vehicles failed status=500 error_code=enqueue_failed",
+            set_id,
+        )
+        return 500, {
+            "error_code": "enqueue_failed",
+            "detail": f"Could not enqueue vehicle scan: {exc}",
+        }
+    return 200, {
+        "job_id": job.pk,
+        "created": created,
+        "vehicle_scan_state": video_set.vehicle_scan_state,
+    }
 
 
 # -- plates ------------------------------------------------------------------

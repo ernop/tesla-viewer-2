@@ -50,23 +50,32 @@ copy on port 5199 that proxies `/api` and `/media` to Django.
 
 # Queue plate recognition for every unprocessed video set
 .venv/bin/python manage.py scanplates --all
+
+# Queue or run vehicle detection + make/model/year recognition (requires local Ollama)
+.venv/bin/python manage.py scanvehicles --set 30 --sync
 ```
 
-Sources, scan progress, video sets, plates and detections are all visible in
-the admin. Plate scans can also be queued from a VideoSet's admin actions.
+Sources, scan progress, video sets, plates, detections, and tracked vehicles are
+all visible in the admin. Plate and vehicle scans can also be queued from a
+VideoSet's admin actions or the VideoSet page.
 
 ## Data layout
 
 All derived state lives under `data/` (override with `TV2_DATA_DIR`):
 
 - `data/db.sqlite3` — the database (WAL mode; safe for web + worker).
-- `data/derived/` — plate crops, vehicle-context crops and saved frames.
+- `data/derived/` — plate crops, vehicle-context crops, saved frames, and `vehicle_tracks/`.
+- `data/models/` — cached ONNX detection models (`yolo26m-coco.onnx`).
 
 ## Structure
 
 - `library/` — media sources, video sets, video files, TeslaCam scanning.
 - `plates/` — plates, detections, frame samples, sightings, quality scoring,
   US jurisdiction classification, the fast-alpr pipeline.
+- `vehicles/` — YOLO26m ONNX vehicle detection, ByteTrack-style multi-object
+  tracking, plate cross-linking, local Ollama VLM make/model/year classifier
+  (`qwen3-vl:30b-a3b-instruct-q4_K_M` default), GPU gate integration, and
+  make/model summary rollups. See `docs/VEHICLE-RECOGNITION-SURVEY.md`.
 - `jobs/` — durable ORM-backed job queue and the `worker` command.
 - `api/` — django-ninja JSON API consumed by the viewer UI.
 - `frontend/` — Vite + React viewer (library calendar, day view, plate

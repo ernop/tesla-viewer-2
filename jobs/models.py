@@ -14,6 +14,7 @@ class Job(models.Model):
     class Type(models.TextChoices):
         SCAN_SOURCE = "scan_source", "Scan source"
         PLATE_SCAN = "plate_scan", "Plate scan"
+        VEHICLE_SCAN = "vehicle_scan", "Vehicle scan"
 
     class State(models.TextChoices):
         QUEUED = "queued", "Queued"

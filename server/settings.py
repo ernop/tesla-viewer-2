@@ -44,6 +44,7 @@ INSTALLED_APPS = [
     "jobs",
     "library",
     "plates",
+    "vehicles",
 ]
 
 MIDDLEWARE = [

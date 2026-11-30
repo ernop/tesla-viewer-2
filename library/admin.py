@@ -6,6 +6,7 @@ from jobs.queue import enqueue
 from library.models import MediaSource, VideoFile, VideoSet
 from plates.models import Sighting
 from server.adminutils import admin_link, changelist_link, duration_label, thumbnail
+from vehicles.models import VehicleTrack
 
 
 class VideoFileInline(admin.TabularInline):
@@ -85,17 +86,25 @@ class VideoSetAdmin(admin.ModelAdmin):
         "source_link",
         "plate_scan_state",
         "plates_link",
+        "vehicle_scan_state",
+        "vehicles_link",
         "reason",
     )
-    list_filter = ("kind", "plate_scan_state", "source")
+    list_filter = ("kind", "plate_scan_state", "vehicle_scan_state", "source")
     date_hierarchy = "start"
     search_fields = ("city", "street", "key", "reason")
     readonly_fields = (
         "source", "kind", "key", "start", "end", "duration_sec", "created_at",
-        "updated_at", "plate_scan_state", "plate_scan_version", "location_source",
+        "updated_at", "plate_scan_state", "plate_scan_version",
+        "vehicle_scan_state", "vehicle_scan_version", "location_source",
     )
     inlines = (SightingInline, VideoFileInline)
-    actions = ("queue_plate_scan", "queue_plate_rescan")
+    actions = (
+        "queue_plate_scan",
+        "queue_plate_rescan",
+        "queue_vehicle_scan",
+        "queue_vehicle_rescan",
+    )
 
     @admin.display(description="Duration", ordering="duration_sec")
     def duration(self, obj: VideoSet):
@@ -127,6 +136,13 @@ class VideoSetAdmin(admin.ModelAdmin):
             return "0"
         return changelist_link(Sighting, str(count), video_set__id__exact=obj.pk)
 
+    @admin.display(description="Vehicles")
+    def vehicles_link(self, obj: VideoSet):
+        count = obj.vehicle_tracks.count()
+        if not count:
+            return "0"
+        return changelist_link(VehicleTrack, str(count), video_set__id__exact=obj.pk)
+
     def _queue(self, request, queryset, force: bool):
         from plates.enqueue import enqueue_plate_scan
 
@@ -138,6 +154,17 @@ class VideoSetAdmin(admin.ModelAdmin):
             queued += int(created)
         self.message_user(request, f"Queued {queued} plate scan(s).", messages.SUCCESS)
 
+    def _queue_vehicles(self, request, queryset, force: bool):
+        from vehicles.enqueue import enqueue_vehicle_scan
+
+        queued = 0
+        for video_set in queryset:
+            if not force and video_set.vehicle_scan_state == VideoSet.PlateScanState.COMPLETE:
+                continue
+            _, created = enqueue_vehicle_scan(video_set, priority=10)
+            queued += int(created)
+        self.message_user(request, f"Queued {queued} vehicle scan(s).", messages.SUCCESS)
+
     @admin.action(description="Queue plate scan (unprocessed only)")
     def queue_plate_scan(self, request, queryset):
         self._queue(request, queryset, force=False)
@@ -145,6 +172,14 @@ class VideoSetAdmin(admin.ModelAdmin):
     @admin.action(description="Queue plate re-scan (force)")
     def queue_plate_rescan(self, request, queryset):
         self._queue(request, queryset, force=True)
+
+    @admin.action(description="Queue vehicle scan (unprocessed only)")
+    def queue_vehicle_scan(self, request, queryset):
+        self._queue_vehicles(request, queryset, force=False)
+
+    @admin.action(description="Queue vehicle re-scan (force)")
+    def queue_vehicle_rescan(self, request, queryset):
+        self._queue_vehicles(request, queryset, force=True)
 
 
 @admin.register(VideoFile)

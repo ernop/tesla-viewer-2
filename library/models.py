@@ -89,6 +89,13 @@ class VideoSet(models.Model):
         db_index=True,
     )
     plate_scan_version = models.IntegerField(default=0)
+    vehicle_scan_state = models.CharField(
+        max_length=16,
+        choices=PlateScanState.choices,
+        default=PlateScanState.NONE,
+        db_index=True,
+    )
+    vehicle_scan_version = models.IntegerField(default=0)
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

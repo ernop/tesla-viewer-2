@@ -51,6 +51,8 @@ class VideoSetSummaryOut(Schema):
     cameras: list[str]
     plate_count: int
     plate_scan_state: str
+    vehicle_count: int = 0
+    vehicle_scan_state: str = "none"
     latitude: float | None
     longitude: float | None
 
@@ -75,9 +77,90 @@ class SightingOut(Schema):
     quality_level: str | None
 
 
+class VehicleYearRangeOut(Schema):
+    years: str
+    count: int
+
+
+class VehicleModelBucketOut(Schema):
+    model: str
+    count: int
+    year_ranges: list[VehicleYearRangeOut]
+
+
+class VehicleMakeBucketOut(Schema):
+    make: str
+    count: int
+    share_pct: float
+    models: list[VehicleModelBucketOut]
+
+
+class VehicleBodyTypeBucketOut(Schema):
+    body_type: str
+    count: int
+
+
+class VehicleColorBucketOut(Schema):
+    color: str
+    count: int
+
+
+class VehicleSummaryOut(Schema):
+    total_vehicles: int
+    identified_vehicles: int
+    unidentified_vehicles: int
+    distinct_makes: int
+    classifier_models: list[str]
+    by_make: list[VehicleMakeBucketOut]
+    by_body_type: list[VehicleBodyTypeBucketOut]
+    by_color: list[VehicleColorBucketOut]
+
+
+class VehicleTrackOut(Schema):
+    id: int
+    track_number: int
+    camera: str
+    detector_label: str
+    first_elapsed_ms: int
+    last_elapsed_ms: int
+    best_elapsed_ms: int
+    frame_count: int
+    crop_url: str | None
+    secondary_crop_url: str | None
+    identifiable: bool
+    make: str
+    model: str
+    generation: str
+    year_min: int | None
+    year_max: int | None
+    year_range: str
+    trim: str
+    body_type: str
+    color: str
+    view_angle: str
+    confidence: float
+    visual_cues: str
+    classifier_model: str
+    plate_text: str | None
+    error: str
+
+
+class VehicleScanQueuedOut(Schema):
+    job_id: int
+    created: bool
+    vehicle_scan_state: str
+
+
+class ApiErrorOut(Schema):
+    error_code: str
+    detail: str
+
+
 class VideoSetDetailOut(VideoSetSummaryOut):
     files: list[VideoFileOut]
     sightings: list[SightingOut]
+    vehicle_summary: VehicleSummaryOut
+    vehicles: list[VehicleTrackOut]
 
 
 class PlateListItemOut(Schema):

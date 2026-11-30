@@ -36,6 +36,9 @@ export default function DayPage() {
               {set.reason ? ` · ${set.reason}` : ""}
             </span>
             <span className="badge">{set.cameras.length} cams</span>
+            {set.vehicle_count > 0 && (
+              <span className="badge">{set.vehicle_count} vehicles</span>
+            )}
             {set.plate_count > 0 ? (
               <span className="badge plates">{set.plate_count} plates</span>
             ) : (
